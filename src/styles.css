@@ -956,20 +956,6 @@ button:hover {
   pointer-events: none;
 }
 
-.thumbnail-annotation-box {
-  fill: rgba(31, 167, 255, 0.1);
-  stroke: #1fa7ff;
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-
-.thumbnail-annotation-polygon {
-  fill: rgba(204, 84, 216, 0.14);
-  stroke: #cc54d8;
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-
 .traffic-b,
 .shelf-b,
 .ppe-b,
@@ -2142,20 +2128,6 @@ button:hover {
   width: 100%;
   height: 100%;
   pointer-events: none;
-}
-
-.preview-annotation-box {
-  fill: rgba(31, 167, 255, 0.12);
-  stroke: #1fa7ff;
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-
-.preview-annotation-polygon {
-  fill: rgba(204, 84, 216, 0.16);
-  stroke: #cc54d8;
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
 }
 
 .preview-annotations text {
@@ -3797,20 +3769,11 @@ button:disabled {
   pointer-events: none;
 }
 
-.preview-annotation-box {
-  fill: rgba(54, 163, 255, 0.08);
-  stroke: #36a3ff;
-  stroke-width: 2;
-}
-
-.preview-annotation-polygon {
-  fill: rgba(212, 92, 224, 0.14);
-  stroke: #d45ce0;
-}
-
 .preview-annotation-labels span {
   position: absolute;
-  max-width: 140px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(140px, calc(100% - 4px));
   padding: 3px 6px;
   overflow: hidden;
   border-radius: 4px;
@@ -3821,8 +3784,15 @@ button:disabled {
   line-height: 1.2;
   text-overflow: ellipsis;
   text-shadow: none;
-  transform: translate(2px, calc(-100% - 2px));
   white-space: nowrap;
+  pointer-events: auto;
+}
+
+.review-annotation-details pre {
+  max-height: 28vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .image-preview-meta {
@@ -3950,11 +3920,9 @@ button:disabled {
 }
 
 .preview-object-list strong {
-  overflow: hidden;
   color: #344359;
   font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .preview-object-list small {

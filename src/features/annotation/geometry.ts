@@ -1,5 +1,5 @@
 import type { AnnotationObject, BBox, Point } from "../../types/domain";
-import type { CanvasViewport, ResizeHandle } from "./types";
+import type { CanvasViewport, ResizeHandle } from "./geometryTypes";
 
 const annotationPalette = ["#0b84f3", "#18a77c", "#e58a12", "#d14fd7", "#e14f5a", "#5969e8", "#00a5b8", "#8a62d3"];
 
@@ -7,6 +7,75 @@ export function annotationColor(label: string) {
   let hash = 0;
   for (let index = 0; index < label.length; index += 1) hash = (hash * 31 + label.charCodeAt(index)) >>> 0;
   return annotationPalette[hash % annotationPalette.length];
+}
+
+export function annotationStrokeColor(object: AnnotationObject, fallback = "#cc54d8") {
+  const color = object.attributes?.lineColor;
+  return typeof color === "string" && /^#[0-9a-fA-F]{6}$/.test(color) ? color : fallback;
+}
+
+const annotationShapeNames = {
+  bbox: "边界框", polygon: "多边形", oriented_rectangle: "旋转框", circle: "圆",
+  line: "线", linestrip: "折线", point: "点", points: "多点", mask: "掩码", classification: "图像分类",
+} satisfies Record<AnnotationObject["type"], string>;
+
+export function annotationShapeName(type: AnnotationObject["type"]) {
+  return Object.prototype.hasOwnProperty.call(annotationShapeNames, type) ? annotationShapeNames[type] : type;
+}
+
+const vertexCounts = {
+  polygon: [3], oriented_rectangle: [4, 4], line: [2, 2], linestrip: [2], point: [1, 1], points: [2],
+} as const;
+
+export type AnnotationGeometry =
+  | { type: "bbox"; bounds: BBox }
+  | { type: keyof typeof vertexCounts; points: Point[] }
+  | { type: "circle"; points: Point[]; radius: number }
+  | { type: "mask"; bounds: BBox; data: string };
+
+function hasPoints(points: Point[] | undefined, min: number, max = Infinity): points is Point[] {
+  return Array.isArray(points) && points.length >= min && points.length <= max
+    && points.every((point) => point && Number.isFinite(point.x) && Number.isFinite(point.y));
+}
+
+function hasExtent(points: Point[]) {
+  return points.some(({ x, y }) => x !== points[0].x || y !== points[0].y);
+}
+
+export function getAnnotationGeometry(object: AnnotationObject): AnnotationGeometry | null {
+  const { type, bbox, points, maskData } = object;
+  switch (type) {
+    case "bbox":
+      return bbox && [bbox.x, bbox.y, bbox.width, bbox.height].every(Number.isFinite)
+        && bbox.width > 0 && bbox.height > 0 ? { type, bounds: bbox } : null;
+    case "circle": {
+      if (!hasPoints(points, 2, 2)) return null;
+      const radius = pointDistance(points[0], points[1]);
+      return radius > 0 && Number.isFinite(radius) ? { type, points, radius } : null;
+    }
+    case "mask": {
+      if (!hasPoints(points, 2, 2) || typeof maskData !== "string" || !maskData) return null;
+      const [{ x, y }, end] = points;
+      const width = end.x - x;
+      const height = end.y - y;
+      return width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height)
+        ? { type, bounds: { x, y, width, height }, data: maskData } : null;
+    }
+    case "polygon":
+    case "oriented_rectangle":
+    case "line":
+    case "linestrip":
+    case "point":
+    case "points": {
+      const [min, max] = vertexCounts[type];
+      const vertices = type === "polygon" ? object.polygon : points;
+      if (!hasPoints(vertices, min, max)) return null;
+      if (type !== "point" && type !== "points" && !hasExtent(vertices)) return null;
+      return { type, points: vertices };
+    }
+    default:
+      return null;
+  }
 }
 
 export function clamp(value: number, min: number, max: number) { return Math.max(min, Math.min(max, value)); }

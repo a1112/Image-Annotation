@@ -450,9 +450,13 @@ export function ProjectWorkspace({
       setWorkflowMessage("请先创建快照，再执行导出。");
       return;
     }
-    const nextExport = await exportDataset(projectId, snapshotId, format);
-    setExports((current) => [nextExport, ...current]);
-    setWorkflowMessage(`已导出 ${format.toUpperCase()} 数据包`);
+    try {
+      const nextExport = await exportDataset(projectId, snapshotId, format);
+      setExports((current) => [nextExport, ...current]);
+      setWorkflowMessage(`已导出 ${format.toUpperCase()} 数据包`);
+    } catch (error) {
+      setWorkflowMessage(error instanceof Error ? error.message : String(error));
+    }
   }
 
   async function openAnnotationConsole(imageId: string) {
@@ -661,11 +665,11 @@ export function ProjectWorkspace({
         </section>
         {previewImage ? (
           <ImagePreviewDialog
+            projectId={projectId}
             image={previewImage}
             imageUrl={imageUrls[previewImage.id] ?? classSampleUrls[previewImage.id]}
             images={images.some((candidate) => candidate.id === previewImage.id) ? images : classSampleImages}
             imageUrls={{ ...imageUrls, ...classSampleUrls }}
-            objects={imageAnnotations[previewImage.id] ?? classSampleAnnotations[previewImage.id]}
             onAnnotate={() => openAnnotationConsole(previewImage.id)}
             onClose={() => setPreviewImageId(null)}
             onSelectImage={setPreviewImageId}

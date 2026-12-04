@@ -1,8 +1,9 @@
 import { Tags, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { getImageAnnotations } from "../../api/tauri";
+import { getImageAnnotations, getImageAnnotationState } from "../../api/tauri";
 import type { AnnotationObject, DatasetImage } from "../../types/domain";
-import { annotationColor } from "../annotation/geometry";
+import { annotationColor, annotationShapeName, annotationStrokeColor } from "../annotation/geometry";
+import { getReadOnlyAnnotations, ReadOnlyAnnotationNotice, ReadOnlyAnnotationOverlay, ReadOnlyAnnotationSvg, useReadOnlyAnnotations } from "../annotation/ReadOnlyAnnotationOverlay";
 import type { CanvasSize } from "../annotation/types";
 import { displayStatusLabel } from "./statusLabels";
 
@@ -45,139 +46,24 @@ export function ThumbnailAnnotationOverlay({
   image: DatasetImage;
   objects: AnnotationObject[] | undefined;
 }) {
-  const visibleObjects = (objects ?? []).filter(
-    (object) => (object.type === "bbox" && object.bbox) || (object.type === "polygon" && object.polygon?.length),
-  );
-
-  if (visibleObjects.length === 0) {
-    return null;
-  }
-
-  return (
-    <svg
-      aria-label={`${image.fileName} 标注预览`}
-      className="thumbnail-annotations"
-      preserveAspectRatio="xMidYMid slice"
-      viewBox={`0 0 ${image.width || 640} ${image.height || 480}`}
-    >
-      {visibleObjects.map((object) => object.type === "bbox" && object.bbox ? (
-        <rect
-          aria-label={`${image.fileName} 标注框 ${object.label}`}
-          className="thumbnail-annotation-box"
-          key={object.id}
-          style={{
-            fill: `${annotationColor(object.label)}20`,
-            stroke: annotationColor(object.label),
-          }}
-          x={object.bbox.x}
-          y={object.bbox.y}
-          width={object.bbox.width}
-          height={object.bbox.height}
-        />
-      ) : object.polygon ? (
-        <polygon
-          aria-label={`${image.fileName} 多边形标注 ${object.label}`}
-          className="thumbnail-annotation-polygon"
-          key={object.id}
-          points={object.polygon.map((point) => `${point.x},${point.y}`).join(" ")}
-          style={{
-            fill: `${annotationColor(object.label)}26`,
-            stroke: annotationColor(object.label),
-          }}
-        />
-      ) : null)}
-    </svg>
-  );
-}
-
-function ReadOnlyAnnotationOverlay({
-  image,
-  objects,
-}: {
-  image: DatasetImage;
-  objects: AnnotationObject[] | undefined;
-}) {
-  const visibleObjects = (objects ?? []).filter(
-    (object) => (object.type === "bbox" && object.bbox) || (object.type === "polygon" && object.polygon?.length),
-  );
-
-  if (visibleObjects.length === 0) {
-    return null;
-  }
-
-  return (
-    <div className="preview-annotation-layer">
-      <svg
-        aria-label={`${image.fileName} 标注预览`}
-        className="preview-annotations"
-        preserveAspectRatio="none"
-        viewBox={`0 0 ${image.width || 640} ${image.height || 480}`}
-      >
-        {visibleObjects.map((object) => object.type === "bbox" && object.bbox ? (
-          <rect
-            aria-label={`${image.fileName} 标注框 ${object.label}`}
-            className="preview-annotation-box"
-            key={object.id}
-            style={{
-              fill: `${annotationColor(object.label)}20`,
-              stroke: annotationColor(object.label),
-            }}
-            x={object.bbox.x}
-            y={object.bbox.y}
-            width={object.bbox.width}
-            height={object.bbox.height}
-          />
-        ) : object.polygon ? (
-          <polygon
-            aria-label={`${image.fileName} 多边形标注 ${object.label}`}
-            className="preview-annotation-polygon"
-            key={object.id}
-            points={object.polygon.map((point) => `${point.x},${point.y}`).join(" ")}
-            style={{
-              fill: `${annotationColor(object.label)}26`,
-              stroke: annotationColor(object.label),
-            }}
-          />
-        ) : null)}
-      </svg>
-      <div className="preview-annotation-labels" aria-hidden="true">
-        {visibleObjects.map((object) => {
-          const anchor = object.bbox
-            ? { x: object.bbox.x, y: object.bbox.y }
-            : object.polygon?.[0];
-          if (!anchor) return null;
-          return (
-            <span
-              key={object.id}
-              style={{
-                left: `${Math.max(0, Math.min(100, anchor.x / (image.width || 640) * 100))}%`,
-                top: `${Math.max(0, Math.min(96, anchor.y / (image.height || 480) * 100))}%`,
-              }}
-            >
-              {object.label}
-            </span>
-          );
-        })}
-      </div>
-    </div>
-  );
+  return <ReadOnlyAnnotationSvg image={image} annotations={getReadOnlyAnnotations(objects).visible} thumbnail />;
 }
 
 export function ImagePreviewDialog({
+  projectId,
   image,
   imageUrl,
   images,
   imageUrls,
-  objects,
   onAnnotate,
   onClose,
   onSelectImage,
 }: {
+  projectId: string;
   image: DatasetImage;
   imageUrl: string | undefined;
   images: DatasetImage[];
   imageUrls: Record<string, string>;
-  objects: AnnotationObject[] | undefined;
   onAnnotate: () => void;
   onClose: () => void;
   onSelectImage: (imageId: string) => void;
@@ -185,13 +71,16 @@ export function ImagePreviewDialog({
   const [renderedSize, setRenderedSize] = useState<CanvasSize | null>(null);
   const [hoveredObjectId, setHoveredObjectId] = useState<string | null>(null);
   const [hiddenLabels, setHiddenLabels] = useState<Set<string>>(new Set());
-  const visibleObjects = (objects ?? []).filter(
-    (object) => (object.type === "bbox" && object.bbox) || (object.type === "polygon" && object.polygon?.length),
-  );
-  const enabledObjects = visibleObjects.filter((object) => !hiddenLabels.has(object.label));
-  const focusedObject = enabledObjects.find((object) => object.id === hoveredObjectId);
+  const [loaded, setLoaded] = useState<{
+    projectId: string; imageId: string; objects?: AnnotationObject[]; error?: string;
+  } | null>(null);
+  const annotation = loaded?.projectId === projectId && loaded?.imageId === image.id ? loaded : null;
+  const inspected = useReadOnlyAnnotations(annotation?.objects);
+  const overlayImage = image.width && image.height ? image : { ...image, ...renderedSize };
+  const enabledObjects = inspected.visible.filter(({ object }) => !hiddenLabels.has(object.label));
+  const focusedObject = enabledObjects.find(({ object }) => object.id === hoveredObjectId);
   const classStats = Array.from(
-    visibleObjects.reduce((stats, object) => {
+    inspected.visible.reduce((stats, { object }) => {
       stats.set(object.label, (stats.get(object.label) ?? 0) + 1);
       return stats;
     }, new Map<string, number>()),
@@ -204,7 +93,25 @@ export function ImagePreviewDialog({
     setRenderedSize(null);
     setHoveredObjectId(null);
     setHiddenLabels(new Set());
-  }, [image.id]);
+  }, [projectId, image.id]);
+
+  useEffect(() => {
+    let current = true;
+    const identity = { projectId, imageId: image.id };
+    void getImageAnnotationState(projectId, image.id).then(state => {
+      if (!current) return;
+      if (state.imageId !== image.id || !Array.isArray(state.objects)) {
+        setLoaded({ ...identity, error: "读取到的标注与当前图片不匹配，请重新打开预览。" });
+      } else if (state.status.includes("失败") || state.status.includes("不可用")) {
+        setLoaded({ ...identity, error: state.status });
+      } else {
+        setLoaded({ ...identity, objects: state.objects });
+      }
+    }).catch(error => {
+      if (current) setLoaded({ ...identity, error: String(error) });
+    });
+    return () => { current = false; };
+  }, [projectId, image.id]);
 
   useEffect(() => {
     function closeOnEscape(event: globalThis.KeyboardEvent) {
@@ -252,11 +159,13 @@ export function ImagePreviewDialog({
                   />
                 ) : <div className="road-scene" />}
                 <div className={focusedObject ? "preview-annotation-muted" : ""}>
-                  <ReadOnlyAnnotationOverlay image={image} objects={enabledObjects} />
+                  <ReadOnlyAnnotationOverlay image={overlayImage}
+                    annotations={focusedObject ? enabledObjects.filter((item) => item !== focusedObject) : enabledObjects}
+                    onMaskError={inspected.reportMaskError} />
                 </div>
                 {focusedObject ? (
                   <div className="preview-annotation-focus">
-                    <ReadOnlyAnnotationOverlay image={image} objects={[focusedObject]} />
+                    <ReadOnlyAnnotationOverlay image={overlayImage} annotations={[focusedObject]} onMaskError={inspected.reportMaskError} />
                   </div>
                 ) : null}
               </div>
@@ -300,18 +209,21 @@ export function ImagePreviewDialog({
           <aside className="image-preview-meta" aria-label="图像信息">
             <div className="preview-stat-grid">
               <div><span>尺寸</span><strong>{renderedSize?.width ?? image.width} x {renderedSize?.height ?? image.height}</strong></div>
-              <div><span>对象数</span><strong>{visibleObjects.length}</strong></div>
+              <div><span>对象数</span><strong>{inspected.visible.length}</strong></div>
               <div><span>分组</span><strong>{image.split}</strong></div>
               <div><span>质检</span><strong>{image.qaStatus || "未质检"}</strong></div>
             </div>
             <div className="preview-object-panel">
               <div className="preview-object-heading">
                 <strong>标注对象</strong>
-                <span>{visibleObjects.length}</span>
+                <span>{inspected.visible.length}</span>
               </div>
-              {visibleObjects.length > 0 ? (
+              {annotation?.error ? <p role="alert">{annotation.error}</p> : null}
+              {!annotation ? <p role="status">正在读取标注…</p> : null}
+              <ReadOnlyAnnotationNotice {...inspected} />
+              {inspected.visible.length > 0 ? (
                 <div className="preview-object-list">
-                  {visibleObjects.slice(0, 8).map((object, index) => (
+                  {inspected.visible.map(({ object, geometry }) => (
                     <button
                       className={hiddenLabels.has(object.label) ? "hidden" : ""}
                       key={object.id}
@@ -321,13 +233,14 @@ export function ImagePreviewDialog({
                       }}
                       onMouseLeave={() => setHoveredObjectId(null)}
                     >
-                      <i style={{ backgroundColor: ["#36a3ff", "#20b486", "#f59e0b", "#d45ce0"][index % 4] }} />
+                      <i style={{ backgroundColor: annotationStrokeColor(object, annotationColor(object.label)) }} />
                       <strong>{object.label}</strong>
-                      <small>{object.type === "bbox" ? "边界框" : "多边形"}</small>
+                      <small>{annotationShapeName(geometry.type)}</small>
                     </button>
                   ))}
                 </div>
-              ) : <p>当前图片没有可见标注对象。</p>}
+              ) : (annotation && !annotation.error && inspected.classifications.length === 0 && inspected.undrawable.length === 0)
+                ? <p>当前图片没有可见标注对象。</p> : null}
             </div>
             <div className="preview-class-panel">
               <div className="preview-object-heading">
@@ -335,8 +248,8 @@ export function ImagePreviewDialog({
                 <span>{classStats.length}</span>
               </div>
               <div className="preview-class-tags">
-                {classStats.map(([label, count], index) => {
-                  const color = ["#36a3ff", "#20b486", "#f59e0b", "#d45ce0"][index % 4];
+                {classStats.map(([label, count]) => {
+                  const color = annotationColor(label);
                   const hidden = hiddenLabels.has(label);
                   return (
                     <button
